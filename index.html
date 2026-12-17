@@ -107,6 +107,11 @@ ctl.target.copy(tgt);ctl.enableDamping=true;ctl.minDistance=.12;ctl.maxDistance=
 ctl.minAzimuthAngle=-1.35;ctl.maxAzimuthAngle=1.35;ctl.maxPolarAngle=2.6;ctl.minPolarAngle=.55;ctl.enablePan=false;
 ctl.addEventListener('start',()=>{touching=true;if(S.auto){S.auto=false;sync()}});
 ctl.addEventListener('end',()=>{touching=false});
+// Wheel and pinch zoom move the camera instantly inside the input event, so ctl.update() in the loop
+// then reports "no movement" and the zoom was never drawn. The 'change' event catches every move.
+let camChanged=false;ctl.addEventListener('change',()=>{camChanged=true});
+// test hook: camera distance and number of frames drawn (tools/node/wheel_test.mjs)
+window.__viewer={dist:()=>+cam.position.distanceTo(ctl.target).toFixed(3),frames:()=>ren.info.render.frame};
 
 const sun=new THREE.DirectionalLight(0xffffff,1.2);
 sun.position.set(-.7,.9,1.1);sun.castShadow=true;
@@ -190,7 +195,7 @@ function loop(t){
  was=S.auto;
  if(S.auto){ph+=dt*.35;off.copy(cam.position).sub(ctl.target);sph.setFromVector3(off);
   sph.theta=.55*Math.sin(ph)+.35;off.setFromSpherical(sph);cam.position.copy(ctl.target).add(off)}
- const moved=ctl.update();
+ const moved=ctl.update()||camChanged;camChanged=false;
  const want=(touching||moved)&&!S.auto?PR_LO:PR_HI;  // low while the user moves it (incl. damping glide), sharp when still
  if(want!==pr&&!SHOT){pr=want;ren.setPixelRatio(pr);size(true)}  // size() redraws at once: no empty frame
  if(moved||dirty||S.auto||SHOT){ren.render(scene,cam);lab.render(scene,cam);dirty=false}
