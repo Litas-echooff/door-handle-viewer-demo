@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pull handle 3D configurator</title>
+<meta name="claude:search" content="An interactive 3D product viewer for a stainless steel door pull handle. Visitors rotate and zoom the handle on a door, switch metal finishes, length and profile, change the door material and show engineering dimensions. It looks like a hardware showroom configurator with a large 3D view and a side panel of options.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;700;800&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#e7e3dd,#141414);--panel:light-dark(#f6f4f0,#1d1d1d);--ink:light-dark(#1b1a19,#eeebe6);--mute:light-dark(#6b6660,#9d978f);--line:light-dark(#d6d1c9,#333);--acc:light-dark(#9b2c1e,#e0725f)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Archivo,system-ui,sans-serif;overflow-x:clip}
+main{display:grid;grid-template-columns:minmax(0,1fr) 360px;height:100dvh}
+#stage{position:relative;overflow:hidden}
+#stage canvas{display:block;width:100%;height:100%;touch-action:none}
+#labels{position:absolute;inset:0;pointer-events:none}
+.dim{font:600 13px/1 Archivo,sans-serif;color:#fff;background:var(--acc);padding:5px 7px;border-radius:4px;white-space:nowrap}
+#msg{position:absolute;inset:0;display:grid;place-items:center;color:var(--mute);font-size:15px;pointer-events:none}
+#hint{position:absolute;left:16px;bottom:14px;font-size:13px;color:var(--mute);pointer-events:none}
+aside{background:var(--panel);border-left:1px solid var(--line);padding:24px 22px;overflow-y:auto}
+h1{font-size:32px;line-height:1.05;font-weight:800;margin:0 0 6px;letter-spacing:-.01em}
+.sub{color:var(--mute);font-size:14px;margin:0 0 22px}
+h2{font-size:14px;font-weight:700;margin:22px 0 10px;display:flex;justify-content:space-between}
+h2 span{font-weight:500;color:var(--mute)}
+.sw{display:flex;flex-wrap:wrap;gap:10px}
+.sw button{width:44px;height:44px;border-radius:50%;border:2px solid var(--panel);outline:1px solid var(--line);cursor:pointer;padding:0}
+.sw button[aria-pressed=true]{outline:2px solid var(--acc);outline-offset:2px}
+.seg{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.seg button{min-height:44px;border:0;background:none;color:var(--ink);font:500 15px Archivo,sans-serif;cursor:pointer}
+.seg button+button{border-left:1px solid var(--line)}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--panel)}
+button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.row{display:flex;gap:10px;flex-wrap:wrap;margin-top:22px}
+.tog{flex:1;min-height:44px;border:1px solid var(--line);border-radius:8px;background:none;color:var(--ink);font:500 15px Archivo,sans-serif;cursor:pointer}
+.tog[aria-pressed=true]{border-color:var(--acc);color:var(--acc)}
+table{width:100%;border-collapse:collapse;font-size:14px;margin-top:4px}
+td{padding:7px 0;border-bottom:1px solid var(--line)}td:last-child{text-align:right;font-weight:600}
+.note{font-size:13px;color:var(--mute);margin-top:18px}
+.links{font-size:15px;line-height:1.9;margin:0}.links a{color:var(--acc)}
+@media(max-width:820px){main{grid-template-columns:1fr;grid-template-rows:62dvh auto;height:auto}aside{border-left:0;border-top:1px solid var(--line)}h1{font-size:28px}}
+</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
+</head>
+<body>
+<main>
+<div id="stage"><div id="labels"></div><div id="msg">Loading 3D viewer…</div><div id="hint">Drag to rotate · scroll or pinch to zoom</div></div>
+<aside>
+<h1>Pull handle DH-01</h1>
+<p class="sub">Configure the handle and see it on the door.</p>
+<h2>Finish <span id="finName"></span></h2><div class="sw" id="fin"></div>
+<h2>Length, centre to centre</h2><div class="seg" id="len"></div>
+<h2>Profile</h2><div class="seg" id="pro"></div>
+<h2>Door</h2><div class="seg" id="door"></div>
+<div class="row"><button class="tog" id="dims" aria-pressed="false">Dimensions</button><button class="tog" id="auto" aria-pressed="true">Turntable</button><button class="tog" id="reset">Reset view</button></div>
+<h2>Specification</h2><table id="spec"></table>
+<div id="more" hidden><h2>More</h2><p class="links"><a href="embed.html">Standard one-tag embed with AR</a><br><a href="renders/hero.jpg">Rendered images</a> · <a href="renders/closeup.jpg">close-up</a> · <a href="renders/lineup.jpg">finishes</a><br><a href="assets/dh01_450_round.glb" download>Download the GLB (145 KB)</a></p></div>
+<p class="note">Sample product made for this demo. Geometry, finishes and sizes are fully parametric, so a real catalogue can be plugged in.</p>
+</aside>
+</main>
+<script type="module">
+import * as THREE from 'three';
+import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
+import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
+import {RGBELoader} from 'three/addons/loaders/RGBELoader.js';
+import {CSS2DRenderer,CSS2DObject} from 'three/addons/renderers/CSS2DRenderer.js';
+{
+// Finish look (colour, roughness, brushing) comes from the GLB's material variants. Here: swatch and label only.
+const FIN=[
+ {id:'chrome',name:'Polished chrome',css:'radial-gradient(circle at 35% 30%,#fff,#b9bec5 45%,#5d636b)',mat:'Stainless steel AISI 316'},
+ {id:'brushed',name:'Brushed stainless',css:'radial-gradient(circle at 35% 30%,#eceef0,#a7acb2 55%,#767b81)',mat:'Stainless steel AISI 316'},
+ {id:'brass',name:'Satin brass',css:'radial-gradient(circle at 35% 30%,#fbe6b0,#c79a45 55%,#7d5c22)',mat:'Brass CW617N'},
+ {id:'bronze',name:'Antique bronze',css:'radial-gradient(circle at 35% 30%,#b88b63,#6e4a2c 55%,#3b2616)',mat:'Brass CW617N, patinated'},
+ {id:'gun',name:'Gunmetal',css:'radial-gradient(circle at 35% 30%,#9097a0,#474b51 55%,#232528)',mat:'Stainless steel AISI 316, PVD'},
+ {id:'black',name:'Matte black',css:'radial-gradient(circle at 35% 30%,#4a4a4a,#1c1c1c 60%,#0b0b0b)',mat:'Stainless steel AISI 316, powder coat'}];
+const LEN=[300,450,600],PRO=[['round','Round Ø25'],['square','Square 25']];
+const DOOR=[['oak','Oak'],['walnut','Walnut'],['white','White'],['char','Charcoal']];
+const D=.025,PROJ=.075,ZC=PROJ-D/2,OV=.035,CAPL=.008;
+let S={fin:'brushed',len:450,pro:'round',door:'oak',dims:false,auto:!matchMedia('(prefers-reduced-motion: reduce)').matches};
+const $=i=>document.getElementById(i);
+const stage=$('stage');
+let ENVROT=1.6;
+const SHOT=location.hash.startsWith('#shot');if(SHOT){S.auto=false;S.dims=true;const h=location.hash.split('-');if(h[1])S.fin=h[1];if(h[2]==='sq')S.pro='square';if(h[3])ENVROT=+h[3]}
+
+const ren=new THREE.WebGLRenderer({antialias:true,alpha:true});
+ren.setPixelRatio(Math.min(devicePixelRatio,2));
+ren.toneMapping=THREE.ACESFilmicToneMapping;ren.toneMappingExposure=1;
+ren.shadowMap.enabled=true;ren.shadowMap.type=THREE.PCFSoftShadowMap;
+stage.prepend(ren.domElement);
+const lab=new CSS2DRenderer({element:$('labels')});
+const scene=new THREE.Scene();
+const cam=new THREE.PerspectiveCamera(35,1,.01,20);
+const home=new THREE.Vector3(.62,.12,1.02),tgt=new THREE.Vector3(0,-.01,.035);
+if(SHOT&&location.hash.includes('close')){home.set(.1,-.17,.2);tgt.set(0,-.24,.04)}
+cam.position.copy(home);
+const ctl=new OrbitControls(cam,ren.domElement);
+ctl.target.copy(tgt);ctl.enableDamping=true;ctl.minDistance=.12;ctl.maxDistance=2.2;
+ctl.minAzimuthAngle=-1.35;ctl.maxAzimuthAngle=1.35;ctl.maxPolarAngle=2.6;ctl.minPolarAngle=.55;ctl.enablePan=false;
+ctl.addEventListener('start',()=>{if(S.auto){S.auto=false;sync()}});
+
+const sun=new THREE.DirectionalLight(0xffffff,1.2);
+sun.position.set(-.7,.9,1.1);sun.castShadow=true;
+Object.assign(sun.shadow.camera,{left:-.5,right:.5,top:.5,bottom:-.5,near:.1,far:4});
+const PHONE=matchMedia('(pointer:coarse)').matches||Math.min(screen.width,screen.height)<700;
+sun.shadow.mapSize.setScalar(PHONE?1024:2048);sun.shadow.bias=-.0004;sun.shadow.normalBias=.001;sun.shadow.radius=8;
+scene.add(sun);
+
+const mgr=new THREE.LoadingManager();
+mgr.onProgress=(u,i,n)=>{const m=$('msg');if(m)m.textContent=`Loading 3D viewer… ${Math.round(i/n*100)}%`};
+const tl=new THREE.TextureLoader(mgr);
+const tex=(f,srgb)=>{const t=tl.load('assets/'+f,()=>dirty=true);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.repeat.set(.8,1.7);t.anisotropy=8;if(srgb)t.colorSpace=THREE.SRGBColorSpace;return t};
+const wood=(k,r)=>{const m=new THREE.MeshStandardMaterial({map:tex(k+'_diff_web.jpg',1),normalMap:tex(k+'_nor_web.jpg'),roughness:r});m.normalScale.set(.6,.6);return m};
+// door materials are made the first time they are chosen, so walnut is only downloaded if someone picks it
+const DMK={oak:()=>wood('oak',.55),walnut:()=>wood('walnut',.5),
+ white:()=>new THREE.MeshPhysicalMaterial({color:'#efede8',roughness:.35,clearcoat:.4}),
+ char:()=>new THREE.MeshPhysicalMaterial({color:'#2b2d30',roughness:.4,clearcoat:.3})},DM={};
+const doorMat=k=>DM[k]??=DMK[k]();
+const door=new THREE.Mesh(new THREE.BoxGeometry(.8,1.7,.04),doorMat('oak'));
+door.position.z=-.02;door.receiveShadow=true;scene.add(door);
+
+const handle=new THREE.Group();scene.add(handle);
+const dims=new THREE.Group();scene.add(dims);
+let P=null,VAR=[],MATS=[];
+function part(name){const m=new THREE.Mesh(P[name].geometry);m.userData.map=P[name].map;m.castShadow=true;m.receiveShadow=true;handle.add(m);return m}
+function build(){
+ handle.clear();
+ const L=S.len/1000,bl=L+2*OV-2*CAPL,bar=S.pro==='round'?'bar_round':'bar_square',cap=S.pro==='round'?'cap_round':'cap_square';
+ const b=part(bar);b.position.z=ZC;b.scale.y=bl;
+ const c1=part(cap);c1.position.set(0,bl/2,ZC);
+ const c2=part(cap);c2.position.set(0,-bl/2,ZC);c2.rotation.x=Math.PI;
+ for(const y of[-L/2,L/2]){part('rosette').position.y=y;part('post').position.y=y}
+ buildDims(L);dirty=true}
+function seg(a,b,m){return new THREE.Line(new THREE.BufferGeometry().setFromPoints([a,b]),m)}
+function tag(text,pos){const d=document.createElement('div');d.className='dim';d.textContent=text;const o=new CSS2DObject(d);o.position.copy(pos);return o}
+function buildDims(L){
+ dims.children.forEach(o=>{o.geometry?.dispose();o.element?.remove()});dims.clear();
+ const m=new THREE.LineBasicMaterial({color:'#d2553f',depthTest:false});
+ const v=(x,y,z)=>new THREE.Vector3(x,y,z),x=.07,h=L/2,z=.002,t=.012;
+ dims.add(seg(v(x,-h,z),v(x,h,z),m),seg(v(x-t,-h,z),v(x+t,-h,z),m),seg(v(x-t,h,z),v(x+t,h,z),m),
+  seg(v(.03,-h,z),v(x+t,-h,z),m),seg(v(.03,h,z),v(x+t,h,z),m));
+ dims.add(tag(S.len+' mm c/c',v(x,0,z)));
+ const y=h+OV+.04;
+ dims.add(seg(v(0,y,0),v(0,y,PROJ),m),seg(v(0,y-t,PROJ),v(0,y+t,PROJ),m),seg(v(0,h+OV,PROJ),v(0,y+t,PROJ),m),seg(v(0,y-t,0),v(0,y+t,0),m));
+ dims.add(tag(PROJ*1000+' mm',v(0,y+.022,PROJ/2)));
+ dims.children.forEach(o=>o.renderOrder=9);dims.visible=S.dims}
+
+function spec(){const f=FIN.find(x=>x.id===S.fin);
+ const rows=[['Centre to centre',S.len+' mm'],['Overall length',(S.len+OV*2000)+' mm'],['Projection',PROJ*1000+' mm'],
+  ['Profile',S.pro==='round'?'Round Ø25 mm':'Square 25 × 25 mm'],['Rosette','Ø52 × 8 mm'],['Material',f.mat],['Finish',f.name],['Fixing','Back to back or single sided, M8']];
+ $('spec').innerHTML=rows.map(r=>`<tr><td>${r[0]}</td><td>${r[1]}</td></tr>`).join('')}
+function apply(){const f=FIN.find(x=>x.id===S.fin);
+ const vi=VAR.indexOf(f.name);  // finish = material variant stored in the GLB
+ handle.children.forEach(m=>{const k=m.userData.map.find(x=>x.variants.includes(vi));if(k)m.material=MATS[k.material]});
+ door.material=doorMat(S.door);dirty=true;dims.visible=S.dims;$('finName').textContent=f.name;spec()}
+function sync(){
+ document.querySelectorAll('[data-k]').forEach(b=>b.setAttribute('aria-pressed',String(S[b.dataset.k])===b.dataset.v));
+ $('dims').setAttribute('aria-pressed',S.dims);$('auto').setAttribute('aria-pressed',S.auto)}
+const btn=(k,v,label,css)=>`<button data-k="${k}" data-v="${v}" aria-label="${label}" title="${label}"${css?` style="background:${css}"`:''}>${css?'':label}</button>`;
+$('fin').innerHTML=FIN.map(f=>btn('fin',f.id,f.name,f.css)).join('');
+$('len').innerHTML=LEN.map(l=>btn('len',l,l+' mm')).join('');
+$('pro').innerHTML=PRO.map(p=>btn('pro',p[0],p[1])).join('');
+$('door').innerHTML=DOOR.map(d=>btn('door',d[0],d[1])).join('');
+document.querySelector('aside').addEventListener('click',e=>{
+ const b=e.target.closest('button');if(!b)return;
+ if(b.dataset.k){const k=b.dataset.k,v=k==='len'?+b.dataset.v:b.dataset.v,re=(k==='len'||k==='pro')&&S[k]!==v;S[k]=v;if(re&&P)build()}
+ else if(b.id==='dims')S.dims=!S.dims;
+ else if(b.id==='auto')S.auto=!S.auto;
+ else if(b.id==='reset'){cam.position.copy(home);ctl.target.copy(tgt);ctl.update()}
+ apply();sync()});
+
+function size(){dirty=true;const w=stage.clientWidth,h=stage.clientHeight;ren.setSize(w,h,false);lab.setSize(w,h);cam.aspect=w/h;
+ cam.zoom=w/h<.9?.72:1;cam.updateProjectionMatrix()}
+const ro=new ResizeObserver(size);ro.observe(stage);
+const sph=new THREE.Spherical(),off=new THREE.Vector3();let t0=performance.now(),ph=0,was=false,first=true,frames=0;
+var dirty=true;  // redraw only when something changed: saves battery and heat on phones
+function loop(t){
+ const dt=Math.min(.05,(t-t0)/1000);t0=t;
+ if(S.auto&&!was){off.copy(cam.position).sub(ctl.target);sph.setFromVector3(off);ph=Math.asin(Math.max(-1,Math.min(1,(sph.theta-.35)/.55)))}
+ was=S.auto;
+ if(S.auto){ph+=dt*.35;off.copy(cam.position).sub(ctl.target);sph.setFromVector3(off);
+  sph.theta=.55*Math.sin(ph)+.35;off.setFromSpherical(sph);cam.position.copy(ctl.target).add(off)}
+ const moved=ctl.update();
+ if(moved||dirty||S.auto||SHOT){ren.render(scene,cam);lab.render(scene,cam);dirty=false}
+ if(first){first=false;$('msg')?.remove()}
+ if(SHOT&&++frames>40)return;
+ requestAnimationFrame(loop)}
+const pm=new THREE.PMREMGenerator(ren);
+// Real .glb/.hdr files on a normal web host; base64 .js packs only where the host refuses them (claude.ai).
+const bytes=b=>Uint8Array.from(atob(b),c=>c.charCodeAt(0)).buffer;
+const hdrTex=d=>{const t=new THREE.DataTexture(d.data,d.width,d.height,THREE.RGBAFormat,d.type);
+ Object.assign(t,{colorSpace:THREE.LinearSRGBColorSpace,minFilter:THREE.LinearFilter,magFilter:THREE.LinearFilter,generateMipmaps:false,flipY:true});t.needsUpdate=true;return t};
+const envP=new RGBELoader().setDataType(THREE.HalfFloatType).loadAsync('assets/studio_512.hdr')
+ .catch(()=>import('./assets/studio_512.hdr.js').then(m=>hdrTex(new RGBELoader().setDataType(THREE.HalfFloatType).parse(bytes(m.default)))))
+ .then(t=>{scene.environment=pm.fromEquirectangular(t).texture;scene.environmentRotation.y=ENVROT;t.dispose()});
+const glbP=new GLTFLoader().loadAsync('assets/handle_parts.glb')
+ .catch(()=>import('./assets/handle_parts.glb.js').then(m=>new GLTFLoader().parseAsync(bytes(m.default),'')))
+ .then(async g=>{
+ const j=g.parser.json;VAR=j.extensions.KHR_materials_variants.variants.map(v=>v.name);
+ MATS=await Promise.all(j.materials.map((_,i)=>g.parser.getDependency('material',i)));
+ P={};g.scene.traverse(o=>{if(o.isMesh){const map=o.userData.gltfExtensions?.KHR_materials_variants?.mappings;
+  if(!map)throw new Error('GLB part without finishes: '+o.name);P[o.name]={geometry:o.geometry,map}}})});
+function start(d){if(d&&d.fin)S={...S,...d};
+ Promise.all([envP,glbP]).then(()=>{build();apply();sync();size();requestAnimationFrame(loop)})
+ .catch(e=>{const m=$('msg');if(m)m.textContent='The 3D viewer could not load its files. Please reload the page.';console.error(e)})}
+if(!/claude/.test(location.hostname))$('more').hidden=false;
+window.claude?.hot?.snapshot(()=>S);
+window.claude?.hot?.ready?window.claude.hot.ready(start):start(window.claude?.hot?.data??{});
+}
+</script>
+<script>setTimeout(()=>{const m=document.getElementById('msg');if(m)m.textContent='The 3D viewer could not start. Try a recent Chrome, Edge, Safari or Firefox.'},15000)</script>
+</body>
+</html>
