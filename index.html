@@ -13,7 +13,7 @@
 *{box-sizing:border-box;min-width:0}
 html,body{height:100%}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Archivo,system-ui,sans-serif;overflow-x:clip}
-main{display:grid;grid-template-columns:minmax(0,1fr) 360px;height:100dvh}
+main{display:grid;grid-template-columns:minmax(0,1fr) 360px;height:100vh;height:100svh}
 #stage{position:relative;overflow:hidden}
 #stage canvas{display:block;width:100%;height:100%;touch-action:none}
 #labels{position:absolute;inset:0;pointer-events:none}
@@ -40,7 +40,7 @@ table{width:100%;border-collapse:collapse;font-size:14px;margin-top:4px}
 td{padding:7px 0;border-bottom:1px solid var(--line)}td:last-child{text-align:right;font-weight:600}
 .note{font-size:13px;color:var(--mute);margin-top:18px}
 .links{font-size:15px;line-height:1.9;margin:0}.links a{color:var(--acc)}
-@media(max-width:820px){main{grid-template-columns:1fr;grid-template-rows:62dvh auto;height:auto}aside{border-left:0;border-top:1px solid var(--line)}h1{font-size:28px}}
+@media(max-width:820px){main{grid-template-columns:1fr;grid-template-rows:62vh auto;grid-template-rows:62svh auto;height:auto}aside{border-left:0;border-top:1px solid var(--line)}h1{font-size:28px}}
 </style>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
 </head>
@@ -170,8 +170,9 @@ document.querySelector('aside').addEventListener('click',e=>{
  else if(b.id==='reset'){cam.position.copy(home);ctl.target.copy(tgt);ctl.update()}
  apply();sync()});
 
-function size(){dirty=true;const w=stage.clientWidth,h=stage.clientHeight;ren.setSize(w,h,false);lab.setSize(w,h);cam.aspect=w/h;
- cam.zoom=w/h<.9?.72:1;cam.updateProjectionMatrix()}
+let lastW=0,lastH=0;
+function size(){const w=stage.clientWidth,h=stage.clientHeight;if(w===lastW&&h===lastH)return;lastW=w;lastH=h;dirty=true;ren.setSize(w,h,false);lab.setSize(w,h);cam.aspect=w/h;
+ cam.zoom=w/h<.9?.72:1;cam.updateProjectionMatrix();ren.render(scene,cam);lab.render(scene,cam)}
 const ro=new ResizeObserver(size);ro.observe(stage);
 const sph=new THREE.Spherical(),off=new THREE.Vector3();let t0=performance.now(),ph=0,was=false,first=true,frames=0;
 var dirty=true;  // redraw only when something changed: saves battery and heat on phones
