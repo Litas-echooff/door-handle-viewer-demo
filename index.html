@@ -85,9 +85,16 @@ let ENVROT=1.6;
 const SHOT=location.hash.startsWith('#shot');if(SHOT){S.auto=false;S.dims=true;const h=location.hash.split('-');if(h[1])S.fin=h[1];if(h[2]==='sq')S.pro='square';if(h[3])ENVROT=+h[3]}
 
 const ren=new THREE.WebGLRenderer({antialias:true,alpha:true});
-ren.setPixelRatio(Math.min(devicePixelRatio,2));
+const PHONE=matchMedia('(pointer:coarse)').matches||Math.min(screen.width,screen.height)<700;
+// phones: 1.5x pixels looks the same on a small screen and is ~44% less work per frame than 2x
+// Dynamic resolution (phones): measured cost per frame is almost all pixels (2x: 176 ms, 1.5x: 109, 1x: 56 on a slow GPU).
+// So draw at 1x while a finger moves the view and at full sharpness the moment it stops.
+const PR_HI=Math.min(devicePixelRatio,PHONE?1.5:2),PR_LO=PHONE?1:PR_HI;let pr=PR_HI,touching=false;
+ren.setPixelRatio(pr);
 ren.toneMapping=THREE.ACESFilmicToneMapping;ren.toneMappingExposure=1;
 ren.shadowMap.enabled=true;ren.shadowMap.type=THREE.PCFSoftShadowMap;
+// handle and door never move, only the camera: compute the shadow once per handle change, not every frame
+ren.shadowMap.autoUpdate=false;
 stage.prepend(ren.domElement);
 const lab=new CSS2DRenderer({element:$('labels')});
 const scene=new THREE.Scene();
@@ -98,12 +105,12 @@ cam.position.copy(home);
 const ctl=new OrbitControls(cam,ren.domElement);
 ctl.target.copy(tgt);ctl.enableDamping=true;ctl.minDistance=.12;ctl.maxDistance=2.2;
 ctl.minAzimuthAngle=-1.35;ctl.maxAzimuthAngle=1.35;ctl.maxPolarAngle=2.6;ctl.minPolarAngle=.55;ctl.enablePan=false;
-ctl.addEventListener('start',()=>{if(S.auto){S.auto=false;sync()}});
+ctl.addEventListener('start',()=>{touching=true;if(S.auto){S.auto=false;sync()}});
+ctl.addEventListener('end',()=>{touching=false});
 
 const sun=new THREE.DirectionalLight(0xffffff,1.2);
 sun.position.set(-.7,.9,1.1);sun.castShadow=true;
 Object.assign(sun.shadow.camera,{left:-.5,right:.5,top:.5,bottom:-.5,near:.1,far:4});
-const PHONE=matchMedia('(pointer:coarse)').matches||Math.min(screen.width,screen.height)<700;
 sun.shadow.mapSize.setScalar(PHONE?1024:2048);sun.shadow.bias=-.0004;sun.shadow.normalBias=.001;sun.shadow.radius=8;
 scene.add(sun);
 
@@ -131,6 +138,7 @@ function build(){
  const c1=part(cap);c1.position.set(0,bl/2,ZC);
  const c2=part(cap);c2.position.set(0,-bl/2,ZC);c2.rotation.x=Math.PI;
  for(const y of[-L/2,L/2]){part('rosette').position.y=y;part('post').position.y=y}
+ ren.shadowMap.needsUpdate=true;
  buildDims(L);dirty=true}
 function seg(a,b,m){return new THREE.Line(new THREE.BufferGeometry().setFromPoints([a,b]),m)}
 function tag(text,pos){const d=document.createElement('div');d.className='dim';d.textContent=text;const o=new CSS2DObject(d);o.position.copy(pos);return o}
@@ -171,8 +179,8 @@ document.querySelector('aside').addEventListener('click',e=>{
  apply();sync()});
 
 let lastW=0,lastH=0;
-function size(){const w=stage.clientWidth,h=stage.clientHeight;if(w===lastW&&h===lastH)return;lastW=w;lastH=h;dirty=true;ren.setSize(w,h,false);lab.setSize(w,h);cam.aspect=w/h;
- cam.zoom=w/h<.9?.72:1;cam.updateProjectionMatrix();ren.render(scene,cam);lab.render(scene,cam)}
+function size(force){const w=stage.clientWidth,h=stage.clientHeight;if(!force&&w===lastW&&h===lastH)return;lastW=w;lastH=h;dirty=true;ren.setSize(w,h,false);lab.setSize(w,h);cam.aspect=w/h;
+ cam.zoom=w/h<.9?.72:1;cam.updateProjectionMatrix();ren.render(scene,cam);lab.render(scene,cam);dirty=false}
 const ro=new ResizeObserver(size);ro.observe(stage);
 const sph=new THREE.Spherical(),off=new THREE.Vector3();let t0=performance.now(),ph=0,was=false,first=true,frames=0;
 var dirty=true;  // redraw only when something changed: saves battery and heat on phones
@@ -183,6 +191,8 @@ function loop(t){
  if(S.auto){ph+=dt*.35;off.copy(cam.position).sub(ctl.target);sph.setFromVector3(off);
   sph.theta=.55*Math.sin(ph)+.35;off.setFromSpherical(sph);cam.position.copy(ctl.target).add(off)}
  const moved=ctl.update();
+ const want=(touching||moved)&&!S.auto?PR_LO:PR_HI;  // low while the user moves it (incl. damping glide), sharp when still
+ if(want!==pr&&!SHOT){pr=want;ren.setPixelRatio(pr);size(true)}  // size() redraws at once: no empty frame
  if(moved||dirty||S.auto||SHOT){ren.render(scene,cam);lab.render(scene,cam);dirty=false}
  if(first){first=false;$('msg')?.remove()}
  if(SHOT&&++frames>40)return;
@@ -202,8 +212,14 @@ const glbP=new GLTFLoader().loadAsync('assets/handle_parts.glb')
  MATS=await Promise.all(j.materials.map((_,i)=>g.parser.getDependency('material',i)));
  P={};g.scene.traverse(o=>{if(o.isMesh){const map=o.userData.gltfExtensions?.KHR_materials_variants?.mappings;
   if(!map)throw new Error('GLB part without finishes: '+o.name);P[o.name]={geometry:o.geometry,map}}})});
+// test hook (#bench): average ms per frame while the camera moves, for several quality settings
+function bench(){const gl=ren.getContext(),px=new Uint8Array(4),run=(n,pr,every)=>{ren.setPixelRatio(pr);size(true);ren.shadowMap.autoUpdate=every;const t=performance.now();
+ for(let i=0;i<n;i++){cam.position.set(Math.sin(i/20)*.6,.12,.3+Math.abs(Math.cos(i/30))*.8);cam.lookAt(tgt);ren.render(scene,cam);gl.readPixels(0,0,1,1,gl.RGBA,gl.UNSIGNED_BYTE,px)}
+ return ((performance.now()-t)/n).toFixed(1)};
+ run(10,2,true);
+ document.title=`BENCH pr2+shadow-every ${run(40,2,true)} | pr2+once ${run(40,2,false)} | pr1.5+once ${run(40,1.5,false)} | pr1+once ${run(40,1,false)} ms`}
 function start(d){if(d&&d.fin)S={...S,...d};
- Promise.all([envP,glbP]).then(()=>{build();apply();sync();size();requestAnimationFrame(loop)})
+ Promise.all([envP,glbP]).then(()=>{build();apply();sync();size();if(location.hash==='#bench')bench();else requestAnimationFrame(loop)})
  .catch(e=>{const m=$('msg');if(m)m.textContent='The 3D viewer could not load its files. Please reload the page.';console.error(e)})}
 if(!/claude/.test(location.hostname))$('more').hidden=false;
 window.claude?.hot?.snapshot(()=>S);
